@@ -610,12 +610,61 @@ S.birth=()=>{if(!ready())return;if(sample('birth',1,1))return;const c=S.ctx,t=c.
   [.45,.68,.9].forEach((dl,i)=>{const tt=t+dl,o=osc('sine',2300+i*250,tt,.2),cg=c.createGain();o.frequency.exponentialRampToValueAtTime(3500+i*300,tt+.09);
     env(cg,tt,.01,.1,.1);o.connect(cg);out(cg,rnd(-.3,.3),.3);});};
 
+// ---- richness pass: music pad, chitter, rustle, birds, jelly, UI, alarm ----
+let L=null,_pad=null;
+const CH=[[110,164.8,196,246.9],[87.3,130.8,164.8,220],[73.4,110,146.8,185],[82.4,123.5,164.8,207.7]];
+function buildLayers(){const c=S.ctx;L={};
+  // evolving dark pad: 4 detuned triangles through a breathing low-pass, long reverb
+  const f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=650;f.Q.value=.6;const g=c.createGain();g.gain.value=.0001;
+  const lf=c.createOscillator(),lg=c.createGain();lf.frequency.value=.05;lg.gain.value=260;lf.connect(lg);lg.connect(f.frequency);lf.start();
+  L.pad=[0,1,2,3].map(i=>{const o=c.createOscillator();o.type=i%2?'triangle':'sine';o.frequency.value=CH[0][i];o.detune.value=rnd(-9,9);o.connect(f);o.start();return o;});
+  f.connect(g);out(g,0,.9);L.padG=g;L.ci=0;L.cT=8;
+  // tentacle rustle: noisy crinkle that follows speed
+  const n=noise(),hp=c.createBiquadFilter();hp.type='bandpass';hp.frequency.value=2600;hp.Q.value=.5;L.rg=c.createGain();L.rg.gain.value=0;n.connect(hp);hp.connect(L.rg);out(L.rg,0,.15);n.start();
+  L.chit=2;L.bird=6;L.alarm=0;L.hit=0;}
+function chirp(vol=.05){if(!ready())return;const c=S.ctx,t=c.currentTime,p=rnd(-.8,.8),n=Math.random()<.5?2:3,f0=rnd(2400,4200);
+  for(let i=0;i<n;i++){const tt=t+i*rnd(.07,.11),o=osc('sine',f0*rnd(.9,1.1),tt,.1),g=c.createGain();o.frequency.exponentialRampToValueAtTime(f0*rnd(1.3,1.8),tt+.06);env(g,tt,.005,vol,.07);o.connect(g);out(g,p,.3);}}
+const _u=S.update;
+S.update=(dt,o)=>{_u(dt,o);if(!ready())return;if(!L)buildLayers();const c=S.ctx,t=c.currentTime,E=o.energy,sp=Math.min(1,o.speed/25);
+  // pad: chord change every ~14 s, slow glide; louder when charged
+  L.cT-=dt;if(L.cT<=0){L.cT=rnd(12,17);L.ci=(L.ci+1+((Math.random()*2)|0))%CH.length;L.pad.forEach((x,i)=>x.frequency.setTargetAtTime(CH[L.ci][i],t,2.5));}
+  L.padG.gain.setTargetAtTime(.03+.035*E,t,1);
+  L.rg.gain.setTargetAtTime(.006+.05*sp*sp,t,.15);
+  // baby chitter: more units = busier
+  L.chit-=dt;if(L.chit<=0){L.chit=rnd(2.5,7)/Math.max(.6,(o.n||1)*.5);chirp(.035+.01*Math.min(6,o.n||0));}
+  // low-charge alarm: two soft falling tones + faster heartbeat feel
+  if(E<.26&&E>0){L.alarm-=dt;if(L.alarm<=0){L.alarm=1.6;[0,.22].forEach((d,i)=>{const tt=t+d,x=osc('sine',i?420:560,tt,.3),g=c.createGain();env(g,tt,.01,.09,.2);x.connect(g);out(g,0,.3);});}}
+  // wings far away
+  L.bird-=dt;if(L.bird<=0){L.bird=rnd(7,16);S.flock();}};
+S.chirp=chirp;
+S.flock=()=>{if(!ready())return;const c=S.ctx,t=c.currentTime,n=noise(),f=c.createBiquadFilter(),g=c.createGain(),p=rnd(-.9,.9),dur=rnd(1.2,2);
+  f.type='bandpass';f.frequency.value=rnd(700,1300);f.Q.value=.9;g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.05,t+dur*.4);g.gain.linearRampToValueAtTime(.0001,t+dur);
+  const lf=c.createOscillator(),lg=c.createGain();lf.frequency.value=rnd(8,12);lg.gain.value=.03;lf.connect(lg);lg.connect(g.gain);lf.start(t);lf.stop(t+dur);
+  n.connect(f);f.connect(g);out(g,p,.4);n.start(t);n.stop(t+dur);
+  if(Math.random()<.6){const tt=t+rnd(.2,dur*.7),o=osc('sawtooth',rnd(1400,2000),tt,.3),bf=c.createBiquadFilter(),bg=c.createGain();o.frequency.exponentialRampToValueAtTime(rnd(900,1200),tt+.22);bf.type='bandpass';bf.frequency.value=1800;bf.Q.value=3;env(bg,tt,.02,.025,.22);o.connect(bf);bf.connect(bg);out(bg,p,.5);}};
+S.birdHit=()=>{if(!ready())return;const c=S.ctx,t=c.currentTime;if(t<(L?L.hit:0))return;if(L)L.hit=t+.12;
+  const n=noise(),f=c.createBiquadFilter(),g=c.createGain();f.type='bandpass';f.Q.value=1;f.frequency.setValueAtTime(5000,t);f.frequency.exponentialRampToValueAtTime(800,t+.45);env(g,t,.003,.22,.45);n.connect(f);f.connect(g);out(g,rnd(-.5,.5),.3);n.start(t);n.stop(t+.5);
+  const o=osc('sawtooth',rnd(1800,2400),t+.05,.4),bf=c.createBiquadFilter(),bg=c.createGain();o.frequency.exponentialRampToValueAtTime(380,t+.4);bf.type='bandpass';bf.frequency.value=1500;bf.Q.value=2;env(bg,t+.05,.01,.1,.32);o.connect(bf);bf.connect(bg);out(bg,rnd(-.5,.5),.4);
+  bubbles(t+.1,4,.3,300,900,.06);};
+S.jelly=(type,a=1)=>{if(!ready())return;const c=S.ctx,t=c.currentTime;
+  if(type==='idle'){if(Math.random()<.7)bubble(t,rnd(140,320),.05,rnd(-.3,.3),.25);}
+  else if(type==='stretch'){bubbles(t,6,.4,150,500,.1);const o=osc('sine',180,t,.5),g=c.createGain();o.frequency.exponentialRampToValueAtTime(520,t+.4);env(g,t,.02,.06,.4);o.connect(g);out(g,0,.3);}
+  else if(type==='squash'){S.splat(Math.min(1,.3*a));bubbles(t,4,.15,200,600,.08);}
+  else if(type==='poke'){bubble(t,rnd(220,380),.25,0,.3);bubbles(t+.03,3,.1,300,700,.08);}};
+S.ui=k=>{if(!ready())return;const c=S.ctx,t=c.currentTime;
+  if(k==='click'){const o=osc('sine',340,t,.08),g=c.createGain();o.frequency.exponentialRampToValueAtTime(170,t+.06);env(g,t,.003,.16,.07);o.connect(g);out(g,0,.05);
+    const n=noise(),f=c.createBiquadFilter(),ng=c.createGain();f.type='highpass';f.frequency.value=2500;n.connect(f);f.connect(ng);env(ng,t,.001,.06,.015);out(ng,0,.05);n.start(t);n.stop(t+.04);}
+  else if(k==='paper'){const n=noise(),f=c.createBiquadFilter(),g=c.createGain();f.type='bandpass';f.Q.value=.8;f.frequency.setValueAtTime(1200,t);f.frequency.linearRampToValueAtTime(3200,t+.25);
+    g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.12,t+.05);g.gain.linearRampToValueAtTime(.0001,t+.3);n.connect(f);f.connect(g);out(g,0,.1);n.start(t);n.stop(t+.35);}
+  else{const w=k==='warn';[w?330:520,w?277:700].forEach((fr,i)=>{const tt=t+i*.1,o=osc('triangle',fr,tt,.25),g=c.createGain();env(g,tt,.01,.07,.2);o.connect(g);out(g,0,.2);});}};
+
 window.SFX=S;
 })();
 </script>
 <script>
 (()=>{
-const $=id=>document.getElementById(id);
+const $=id=>document.getElementById(id);let sfxLive=false;
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('button');if(b&&b.id!=='empBtn')SFX.ui('click');},true);
 ['pointerdown','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>SFX.resume(),{passive:true}));
 const sndBtn=$('sndBtn');sndBtn.addEventListener('click',()=>{SFX.resume();SFX.set(!SFX.on);sndBtn.textContent=SFX.on?'Sound: on':'Sound: off';sndBtn.classList.toggle('off',!SFX.on);});
 const R=(a,b)=>a+Math.random()*(b-a);
@@ -1213,7 +1262,7 @@ const JZ=k=>-2.7+k*.9,_a=V(),_b=V(),_q=new THREE.Quaternion(),_d=V();
 function jellyAt(c,p,out){const f=clamp((p.z+2.7)/.9,0,6);let ox=0,oy=0,oz=0,sx=0,sy=0;
   for(let k=0;k<7;k++){const w=Math.max(0,1-Math.abs(f-k));if(!w)continue;const n=c.ju.uJO.value[k],s=c.ju.uJS.value[k];ox+=n.x*w;oy+=n.y*w;oz+=n.z*w;sx+=s.x*w;sy+=s.y*w;}
   return out.set(p.x*sx+ox,(p.y-.2)*sy+.2+oy,p.z+oz);}
-function jellyKick(c,type,amt=1){const J=c.jn;
+function jellyKick(c,type,amt=1){const J=c.jn;if(sfxLive&&c===P.c)SFX.jelly(type,amt);
   if(type==='zap')J.forEach(n=>{n.vy-=3*amt;n.vx+=1.6*amt;n.v.x+=R(-1,1)*2*amt;n.v.y+=R(-.6,1.2)*2*amt;});
   else if(type==='stretch')J.forEach((n,k)=>{n.v.z+=(k-3)*1.1*amt;n.vx-=1.2*amt;n.vy-=1.2*amt;});
   else if(type==='squash')J.forEach((n,k)=>{n.vy-=2.6*amt;n.vx+=1.2*amt;n.v.y-=(1.2+.3*Math.abs(k-3))*amt;});
@@ -1360,7 +1409,7 @@ function addFollower(){
   if(gameStarted){emit(born,0xbfffe8,60,7,1.6);jellyKick(c,'squash',2.2);SFX.birth();}
   return true;
 }
-for(let i=0;i<4;i++)addFollower();gameStarted=true;
+for(let i=0;i<4;i++)addFollower();gameStarted=true;sfxLive=true;
 
 // ---------- cumulonimbus cells ----------
 const storms=[];
@@ -1406,6 +1455,7 @@ function makeBird(pos,dir){
   birds.push({g,L,Rw,glow,vel:dir.clone().multiplyScalar(R(9,15)),fl:R(0,6),state:'fly',spin:V(),size:s});
 }
 function spawnFlock(){
+  if(sfxLive&&Math.random()<.35)SFX.flock();
   const a=R(0,6.283),r=R(140,210);
   const base=V(P.pos.x+Math.cos(a)*r,R(-10,48),P.pos.z+Math.sin(a)*r);
   const goal=V(P.pos.x+R(-60,60),base.y,P.pos.z+R(-60,60));
@@ -1458,7 +1508,7 @@ if(coarse){
 }
 
 let toastTimer;
-function toast(msg,warn){const el=$('toast');el.textContent=msg;el.classList.toggle('warn',!!warn);el.classList.add('on');
+function toast(msg,warn){SFX.ui(warn?'warn':'blip');const el=$('toast');el.textContent=msg;el.classList.toggle('warn',!!warn);el.classList.add('on');
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('on'),1500);}
 
 // ---------- EMP ----------
@@ -1493,7 +1543,7 @@ function release(){
   for(const b of birds){if(b.state!=='fly')continue;
     tmpV.subVectors(b.g.position,P.pos);const d=tmpV.length();
     if(d<Rr&&tmpV.normalize().angleTo(aim)<h+Math.atan(b.size/Math.max(d,1))){
-      b.state='fall';b.vel.multiplyScalar(.3);b.vel.y=R(-2,3);b.spin.set(R(-4,4),R(-3,3),R(-6,6));
+      SFX.birdHit();b.state='fall';b.vel.multiplyScalar(.3);b.vel.y=R(-2,3);b.spin.set(R(-4,4),R(-3,3),R(-6,6));
       b.glow.material.color.set(0xc8a6ff);b.glow.material.opacity=.8;emit(b.g.position,0xc8a6ff,34,8,.9);
       bolt(P.pos.clone().addScaledVector(aim,3),b.g.position.clone(),0xb89cff,.16,4,.05,0);hits++;}
   }
@@ -1514,7 +1564,7 @@ function release(){
 // ---------- species sheet & live demos ----------
 let docOpen=false,orbitT=0,lastFocus=null;
 const doc=$('doc');
-function toggleDoc(open=!docOpen){
+function toggleDoc(open=!docOpen){SFX.ui('paper');
   docOpen=open;doc.hidden=!open;
   for(const k in keys)keys[k]=false;
   if(open){lastFocus=document.activeElement;$('docClose').focus();}
@@ -1574,7 +1624,7 @@ function update(dt){
   if(hs>.8){turn=angDiff(Math.atan2(P.vel.x,P.vel.z),P.yaw);P.yaw+=turn*Math.min(1,dt*2.2);}
   P.roll+=(clamp(-turn*.6,-.4,.4)-P.roll)*Math.min(1,dt*3);
   P.energy=Math.max(0,P.energy-dt*(1+.5*Math.min(1,mag+Math.abs(iy))));
-  P.flash=Math.max(0,P.flash-dt*2.2);SFX.update(dt,{energy:P.energy/100,speed:P.vel.length(),y:P.pos.y});
+  P.flash=Math.max(0,P.flash-dt*2.2);SFX.update(dt,{energy:P.energy/100,speed:P.vel.length(),y:P.pos.y,n:followers.length});
   const g=P.c.g;g.position.copy(P.pos);g.position.y+=Math.sin(t*1.3)*.25;
   g.rotation.set(clamp(-P.vel.y*.04,-.35,.35)+Math.sin(t*.9)*.03,P.yaw,P.roll);
   P.c.u.uT.value=t;P.c.u.uE.value=P.energy/100;P.c.u.uFlash.value=P.flash;grabPull(dt);
